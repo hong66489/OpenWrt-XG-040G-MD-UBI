@@ -39,17 +39,9 @@ for source in "$work/openwrt-passwall-packages"/*; do
     install_package "$source" "${source##*/}"
 done
 
+# OpenClash uses po2lmo from luci-base during translation compilation.
 makefile="$custom/luci-app-openclash/Makefile"
 if ! grep -Fq 'luci-base/host' "$makefile"; then
     sed -i '/^include \$(INCLUDE_DIR)\/package\.mk$/i PKG_BUILD_DEPENDS+=luci-base/host' "$makefile"
 fi
 grep -Fq 'luci-base/host' "$makefile"
-
-# Keep the compatibility guards from the previous PassWall configuration.
-global="$custom/luci-app-passwall/luasrc/model/cbi/passwall/client/global.lua"
-if [[ -f "$global" ]]; then
-    sed -i 's#local dns_shunt_val = s.fields\["dns_shunt"\]:formvalue(section)#local dns_shunt_val = (s.fields["dns_shunt"] and s.fields["dns_shunt"]:formvalue(section)) or ""#g' "$global"
-    for option in dns_mode smartdns_dns_mode; do
-        sed -i -E "s#s\.fields\[\\"$option\\"\]:formvalue\(section\) == #((s.fields[\\"$option\\"] and s.fields[\\"$option\\"]:formvalue(section)) or \\"\\") == #g" "$global"
-    done
-fi
