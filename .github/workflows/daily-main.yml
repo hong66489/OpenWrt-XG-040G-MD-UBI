@@ -1,0 +1,168 @@
+name: Daily OpenWrt main for XG-040G-MD UBI
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 04:17 Asia/Shanghai
+  workflow_dispatch:
+    inputs:
+      preflight_only:
+        description: Resolve packages and check the build configuration without compiling firmware
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openwrt-main-xg-040g-md-ubi-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout customization
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             build-essential clang bison flex gcc-multilib g++-multilib gawk             gettext git libncurses-dev libssl-dev python3-setuptools rsync             unzip zlib1g-dev file wget ccache zstd swig device-tree-compiler
+          df -h .
+
+      - name: Checkout official OpenWrt main
+        run: |
+          git clone --depth 1 --branch main https://github.com/openwrt/openwrt.git openwrt
+          git -C openwrt rev-parse HEAD | tee openwrt.commit
+          grep -Fx 'TARGET_DEVICES += nokia_xg-040g-md-ubi' openwrt/target/linux/airoha/image/an7581.mk
+
+      - name: Download and compiler cache
+        if: ${{ !inputs.preflight_only }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            openwrt/dl
+            openwrt/.ccache
+          key: ${{ runner.os }}-airoha-ubi-${{ github.run_id }}
+          restore-keys: ${{ runner.os }}-airoha-ubi-
+
+      - name: Install official feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply user packages and defaults
+        run: |
+          ./scripts/install-plugins.sh openwrt
+          mkdir -p openwrt/files
+          cp -a files/. openwrt/files/
+          cp config/nokia_xg-040g-md-ubi.config openwrt/.config
+          make -C openwrt defconfig
+          ./scripts/check-config.sh openwrt/.config | tee configuration-check.log
+
+      - name: Upload resolved build configuration
+        uses: actions/upload-artifact@v6
+        with:
+          name: resolved-config
+          path: |
+            openwrt/.config
+            openwrt.commit
+            configuration-check.log
+            config/plugins.lock
+          include-hidden-files: true
+
+      - name: Reclaim space on the hosted runner
+        if: ${{ !inputs.preflight_only }}
+        run: |
+          for directory in /usr/share/dotnet /usr/local/lib/android /opt/ghc; do
+            if [[ -d "$directory" ]]; then
+              sudo rm -r "$directory"
+            fi
+          done
+          df -h .
+
+      - name: Download sources and build
+        if: ${{ !inputs.preflight_only }}
+        working-directory: openwrt
+        run: |
+          make download -j8
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and stage firmware
+        if: ${{ !inputs.preflight_only }}
+        run: |
+          target=openwrt/bin/targets/airoha/an7581
+          prefix=openwrt-airoha-an7581-nokia_xg-040g-md-ubi
+          image="$prefix-squashfs-sysupgrade.itb"
+          recovery="$prefix-initramfs-recovery.itb"
+          manifest="$prefix.manifest"
+          mkdir -p release
+          test -s "$target/$image"
+          test -s "$target/$manifest"
+          awk '{print $1}' "$target/$manifest" > image-packages.txt
+          for package in luci luci-theme-argon luci-app-argon-config luci-app-homeproxy luci-app-passwall luci-app-openclash sing-box xray-core; do
+            grep -Fx "$package" image-packages.txt || { echo "::error::Missing $package in the firmware manifest"; exit 1; }
+          done
+          tool=$(find openwrt/staging_dir/host/bin -maxdepth 1 -name fwtool -type f -print -quit)
+          test -n "$tool"
+          "$tool" -i release/profile.json "$target/$image"
+          jq -e '.supported_devices | index("nokia,xg-040g-md-ubi") != null' release/profile.json
+          cp "$target/$image" "$target/$manifest" release/
+          if [[ -s "$target/$recovery" ]]; then
+            cp "$target/$recovery" release/
+          fi
+          cp openwrt/.config release/build.config
+          {
+            printf 'OpenWrt official main: %s\n' "$(cat openwrt.commit)"
+            printf 'Customization: %s\n' "$(git rev-parse HEAD)"
+            for feed in openwrt/feeds/*; do
+              if [[ -d "$feed/.git" ]]; then
+                printf 'Feed %s: %s\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
+              fi
+            done
+            cat config/plugins.lock
+          } > release/sources.txt
+          (cd release && sha256sum -- * > SHA256SUMS)
+
+      - name: Upload verified firmware artifact
+        if: ${{ !inputs.preflight_only }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: xg-040g-md-ubi-main
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    if: ${{ !inputs.preflight_only && github.ref == 'refs/heads/main' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: xg-040g-md-ubi-main
+          path: release
+
+      - name: Publish daily snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          date=$(TZ=Asia/Shanghai date +%Y.%m.%d)
+          tag="main-$date-$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT}"
+          {
+            printf '基于官方 OpenWrt main 的 XG-040G-MD (UBI) 定制快照。\n\n'
+            printf '适用于 `nokia_xg-040g-md-ubi`。tcboot 用户请先完成布局迁移。\n\n'
+            cat release/sources.txt
+          } > release-notes.md
+          gh release create "$tag" --target "$BUILD_COMMIT" --prerelease --latest=false             --title "OpenWrt main · $date · XG-040G-MD UBI"             --notes-file release-notes.md release/*

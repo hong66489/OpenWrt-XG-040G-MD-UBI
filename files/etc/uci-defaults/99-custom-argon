@@ -1,0 +1,9 @@
+#!/bin/sh
+
+case "$(uci -q get luci.main.mediaurlbase)" in
+    ''|/luci-static/bootstrap)
+        uci -q set luci.main.mediaurlbase='/luci-static/argon'
+        uci -q commit luci
+        ;;
+esac
+exit 0
