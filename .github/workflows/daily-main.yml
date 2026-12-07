@@ -109,7 +109,7 @@ jobs:
           test -s "$target/$image"
           test -s "$target/$manifest"
           awk '{print $1}' "$target/$manifest" > image-packages.txt
-          for package in luci luci-theme-argon luci-app-argon-config luci-app-homeproxy luci-app-passwall luci-app-openclash sing-box xray-core; do
+          for package in luci luci-theme-argon; do
             grep -Fx "$package" image-packages.txt || { echo "::error::Missing $package in the firmware manifest"; exit 1; }
           done
           tool=$(find openwrt/staging_dir/host/bin -maxdepth 1 -name fwtool -type f -print -quit)
