@@ -36,8 +36,6 @@ for source in "$work/openwrt-passwall-packages"/*; do
     install_package "$source" "${source##*/}"
 done
 
-# OpenClash uses po2lmo from luci-base during translation compilation.
-makefile="$custom/luci-app-openclash/Makefile"
 if ! grep -Fq 'luci-base/host' "$makefile"; then
     sed -i '/^include \$(INCLUDE_DIR)\/package\.mk$/i PKG_BUILD_DEPENDS+=luci-base/host' "$makefile"
 fi
