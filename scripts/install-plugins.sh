@@ -28,11 +28,8 @@ install_package() {
     tar -C "$source" --exclude=.git -cf - . | tar -C "$custom/$name" -xf -
 }
 
-install_package "$work/homeproxy" homeproxy
-install_package "$work/OpenClash/luci-app-openclash" luci-app-openclash
 install_package "$work/luci-theme-argon" luci-theme-argon
 install_package "$work/luci-app-argon-config" luci-app-argon-config
-install_package "$work/openwrt-passwall/luci-app-passwall" luci-app-passwall
 
 for source in "$work/openwrt-passwall-packages"/*; do
     [[ -f "$source/Makefile" ]] || continue
