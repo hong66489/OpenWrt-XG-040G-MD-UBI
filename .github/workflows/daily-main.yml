@@ -38,7 +38,7 @@ jobs:
 
       - name: Checkout official OpenWrt main
         run: |
-          git clone --depth 1 --branch main https://github.com/openwrt/openwrt.git openwrt
+          git clone --depth 1 --branch master https://github.com/immortalwrt/immortalwrt.git openwrt
           git -C openwrt rev-parse HEAD | tee openwrt.commit
           grep -Fx 'TARGET_DEVICES += nokia_xg-040g-md-ubi' openwrt/target/linux/airoha/image/an7581.mk
 
@@ -59,9 +59,6 @@ jobs:
           ./scripts/feeds install -a
           sed -i 's/192.168.1.1/192.168.2.1/g' package/base-files/files/bin/config_generate
           sed -i 's/ucidef_set_interface_lan "lan1 lan2 lan3 lan4"/ucidef_set_interfaces_lan_wan "lan2 lan3 lan4" "lan1"/g' target/linux/airoha/an7581/base-files/etc/board.d/02_network
-          curl -sSL https://raw.githubusercontent.com/mufeng05/openwrt-sonic-fullcone/master/add_sonic_fullcone.sh | bash
-          rm -rf feeds/luci/applications/luci-app-adguardhome
-          git clone https://github.com/xuanranran/openwrt-package.git package/xuanranran
       - name: Apply user packages and defaults
         run: |
           ./scripts/install-plugins.sh openwrt
